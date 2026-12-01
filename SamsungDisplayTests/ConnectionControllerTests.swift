@@ -137,6 +137,44 @@ final class ConnectionControllerTests: XCTestCase {
         )
     }
 
+    func test_unauthorized_withToken_retriesWithBackoffThenConnects() async throws {
+        preferences.monitorIP = "192.168.1.10"
+        tokens.save("stored-token", for: "192.168.1.10")
+        spy.nextConnectOutcome = .unauthorized
+
+        let controller = makeController(policy: ReconnectPolicy(initial: .milliseconds(50), cap: .milliseconds(50), multiplier: 1))
+        controller.bootstrap()
+
+        try await waitFor { self.spy.connectCalls.count >= 2 }
+        XCTAssertNotEqual(controller.state, .unauthorized)
+
+        spy.nextConnectOutcome = .success(token: "stored-token")
+        try await waitFor { controller.state == .connected }
+        XCTAssertEqual(spy.connectCalls.last?.token, "stored-token")
+        XCTAssertEqual(tokens.load(for: "192.168.1.10"), "stored-token")
+
+        controller.stop()
+    }
+
+    func test_unauthorized_withToken_pathChangesRestartTheLoop() async throws {
+        preferences.monitorIP = "192.168.1.10"
+        tokens.save("stored-token", for: "192.168.1.10")
+        spy.nextConnectOutcome = .unauthorized
+
+        let controller = makeController(policy: ReconnectPolicy(initial: .seconds(60), cap: .seconds(60), multiplier: 1))
+        controller.bootstrap()
+        try await waitFor { controller.logEntries.last?.contains("connect failed") == true }
+
+        path.firePathLost()
+        try await waitFor { self.spy.connectCalls.count == 2 }
+
+        spy.nextConnectOutcome = .success(token: "stored-token")
+        path.firePathSatisfied()
+        try await waitFor { controller.state == .connected }
+
+        controller.stop()
+    }
+
     // CONN-06: wipeTokenAndReconnect clears the token and re-enters connecting.
     func test_wipeToken_restartsLoop() async throws {
         preferences.monitorIP = "192.168.1.10"

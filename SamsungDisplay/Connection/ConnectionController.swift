@@ -327,7 +327,7 @@ final class ConnectionController {
                 statusMessage = "Certificate changed — re-pair in Settings"
                 append("certificate mismatch")
                 return
-            } catch SamsungWSError.unauthorized {
+            } catch SamsungWSError.unauthorized where token == nil {
                 state = .unauthorized
                 statusMessage = "Pairing rejected — see recovery steps"
                 append("unauthorized")
